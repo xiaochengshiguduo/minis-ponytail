@@ -47,6 +47,8 @@ jobs:
               assert not opening
               header, count = re.subn(r'^description:[^\n]*\n(?:[ \t]+[^\n]*\n)*', 'description: ' + json.dumps(description, ensure_ascii=False) + '\n', header, flags=re.M)
               assert count == 1, f'Unexpected description format in {name}'
+              if name in ('ponytail', 'ponytail-help'):
+                  body = '\n' + Path('overlays/minis-session.md').read_text() + '\n' + body
               skill.write_text('---\n' + header + '---\n' + body)
               shutil.copyfile('.upstream/LICENSE', dest / 'LICENSE')
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
