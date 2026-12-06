@@ -1,0 +1,65 @@
+name: Sync Ponytail for Minis
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */6 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: sync-ponytail
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/checkout@v4
+        with:
+          repository: DietrichGebert/ponytail
+          path: .upstream
+          persist-credentials: false
+      - name: Prepare skills and installation links
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, shutil
+          from pathlib import Path
+          descriptions = {
+              'ponytail': '编写、修复、重构或审查代码时，用最小改动完整解决问题。支持 lite、full、ultra。',
+              'ponytail-review': '审查提交或 PR，检查正确性、安全性、性能、测试和复杂度。',
+              'ponytail-audit': '审查整个代码库，按优先级汇报缺陷、风险和可精简之处。',
+              'ponytail-debt': '汇总 shortcut: 和旧版 ponytail: 注释，列出技术债及升级路径。',
+              'ponytail-gain': '展示 Ponytail 官方基准测试中的代码量、成本与速度数据。',
+              'ponytail-help': '查看 Ponytail 工作档位、技能与命令速查表。',
+          }
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/blob/{os.environ['BRANCH']}"
+          for name, description in descriptions.items():
+              dest = Path('skills') / name
+              source = Path('.upstream') / dest
+              if dest.exists():
+                  shutil.rmtree(dest)
+              shutil.copytree(source, dest)
+              skill = dest / 'SKILL.md'
+              opening, header, body = skill.read_text().split('---\n', 2)
+              assert not opening
+              header, count = re.subn(r'^description:[^\n]*\n(?:[ \t]+[^\n]*\n)*', 'description: ' + json.dumps(description, ensure_ascii=False) + '\n', header, flags=re.M)
+              assert count == 1, f'Unexpected description format in {name}'
+              skill.write_text('---\n' + header + '---\n' + body)
+              shutil.copyfile('.upstream/LICENSE', dest / 'LICENSE')
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                  print(f'- [{name}]({base}/{skill})', file=summary)
+          PY
+      - name: Publish changes
+        run: |
+          git add -- skills/ponytail{,-review,-audit,-debt,-gain,-help}
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Sync Ponytail $(git -C .upstream rev-parse --short HEAD)"
+            git push origin HEAD:"$BRANCH"
+          fi
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
